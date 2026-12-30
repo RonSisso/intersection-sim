@@ -1,15 +1,37 @@
 # Intersection simulator
 
-A small Python command-line app that simulates a 4-way intersection with two
-directions, NS and EW. Cars arrive at random, queue, and leave on green.
+A small Python app that simulates a 4-way intersection with two directions, NS
+and EW. Cars arrive at random, queue, and leave on green. Watch it as an
+animation in your browser, or as text on the command line.
 **The two directions are never green at the same time.**
 
 It needs Python 3 and uses only the standard library. pytest is needed only to
 run the tests.
 
-## Run it
+## Run it in the browser
 
 From this folder:
+
+```bash
+python3 -m intersection.web
+```
+
+Then open http://127.0.0.1:8000. Press `Ctrl+C` in the terminal to stop the
+server. If port 8000 is taken, choose another one:
+
+```bash
+python3 -m intersection.web --port 8001
+```
+
+- **Pause, Restart and Speed** control the run on screen.
+- **Start new run** applies the settings. Leave the seed blank for a random run.
+- **Live stats** come straight from the Python simulation.
+- A label such as `+12` counts waiting cars that do not fit on the road.
+
+The server is reachable only from your computer. A run in the browser can be at
+most 3600 simulated seconds.
+
+## Run it on the command line
 
 ```bash
 python3 -m intersection
@@ -39,7 +61,7 @@ python3 -m intersection --duration 300 --ns-rate 0.4 --ew-rate 0.1 --green 20 --
 | `--seed` | random | Repeat a run by reusing its printed seed |
 | `--delay` | 0 | Real seconds to pause after each line, 0 to 10 |
 
-## Reading the output
+## Reading the command-line output
 
 Each line shows the light colors during that second and how many cars are still
 waiting at the end of it. The summary's average wait counts only cars that have
@@ -67,6 +89,12 @@ statistics are recorded, and the light advances.
 - `intersection/light.py`: phases, timing and the safety rule
 - `intersection/simulation.py`: queues, arrivals, departures and statistics
 - `intersection/cli.py`: options and printed output
+- `intersection/web.py`: local web server, which sends whole runs as JSON
+- `intersection/static/index.html`: the page, which animates a run
+
+Python makes every decision about lights and cars. The page only fills in the
+movement between the seconds it receives. It draws alternate cars from opposite
+sides (N then S, W then E), although each direction is one queue.
 
 ## Simplifications
 
@@ -92,3 +120,6 @@ python3 -m venv .venv
 ```bash
 .venv/bin/python -m pytest
 ```
+
+The tests cover the light, simulation, command line and web server, but not the
+animation, which needs checking in a browser.
