@@ -13,11 +13,50 @@
       color: #23282c;
       font: 16px/1.4 system-ui, sans-serif;
     }
-    /* Leave room for the text, so the whole page fits without scrolling. */
-    main { width: min(100%, max(280px, 100vh - 150px)); margin: 0 auto; }
+    /* The drawing is as large as fits beside the panel without scrolling. */
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+      gap: 0 28px;
+      max-width: calc(max(320px, 100vh - 170px) + 328px);
+      margin: 0 auto;
+    }
+    h1 { grid-column: 1 / -1; }
     h1 { margin: 0 0 12px; font-size: 1.25rem; }
     svg { display: block; width: 100%; border-radius: 8px; }
-    #status { margin: 12px 0 0; font-variant-numeric: tabular-nums; }
+    #status { margin: 12px 0; font-variant-numeric: tabular-nums; }
+    h2 { margin: 0 0 8px; font-size: 1rem; }
+
+    .playback { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .playback label { margin-left: auto; }
+    button, input, select {
+      min-height: 36px;
+      padding: 6px 10px;
+      border: 1px solid #8b949b;
+      border-radius: 6px;
+      background: #fff;
+      color: inherit;
+      font: inherit;
+    }
+    button { cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    button[type="submit"] { width: 100%; background: #2d5c9c; border-color: #2d5c9c; color: #fff; }
+    :focus-visible { outline: 3px solid #7db3e8; outline-offset: 1px; }
+
+    table { table-layout: fixed; width: 100%; margin-bottom: 24px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { padding: 5px 0; border-bottom: 1px solid #cdd4cb; text-align: right; font-weight: 400; }
+    th:first-child { width: 50%; text-align: left; }
+    thead th { font-weight: 600; }
+
+    form label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    form input { width: 100px; text-align: right; }
+    form input[aria-invalid="true"] { border-color: #b3261e; box-shadow: 0 0 0 1px #b3261e; }
+    #error { margin: 10px 0 0; color: #b3261e; overflow-wrap: anywhere; }
+
+    @media (max-width: 720px) {
+      main { display: block; }
+      .panel { margin-top: 24px; }
+    }
 
     .grass { fill: #a9c195; }
     .road { fill: #50565c; }
@@ -38,24 +77,61 @@
 <body>
   <main>
     <h1>Intersection simulator</h1>
-    <svg viewBox="0 0 600 600" role="img" aria-label="4-way intersection seen from above">
-      <rect class="grass" width="600" height="600"/>
-      <rect class="road" x="240" width="120" height="600"/>
-      <rect class="road" y="240" width="600" height="120"/>
+    <section>
+      <svg viewBox="0 0 600 600" role="img" aria-label="4-way intersection seen from above">
+        <rect class="grass" width="600" height="600"/>
+        <rect class="road" x="240" width="120" height="600"/>
+        <rect class="road" y="240" width="600" height="120"/>
 
-      <!-- Cars drive on the right, so each stop line covers one lane. -->
-      <path class="center-line" d="M300 0V216 M300 600V384 M0 300H216 M600 300H384"/>
-      <path class="stop-line" d="M243 222H297 M303 378H357 M222 303V357 M378 243V297"/>
+        <!-- Cars drive on the right, so each stop line covers one lane. -->
+        <path class="center-line" d="M300 0V216 M300 600V384 M0 300H216 M600 300H384"/>
+        <path class="stop-line" d="M243 222H297 M303 378H357 M222 303V357 M378 243V297"/>
 
-      <text class="compass" x="380" y="28">N</text>
-      <text class="compass" x="220" y="586">S</text>
-      <text class="compass" x="20" y="230">W</text>
-      <text class="compass" x="580" y="382">E</text>
+        <text class="compass" x="380" y="28">N</text>
+        <text class="compass" x="220" y="586">S</text>
+        <text class="compass" x="20" y="230">W</text>
+        <text class="compass" x="580" y="382">E</text>
 
-      <g id="lanes"></g>
-      <g id="signals"></g>
-    </svg>
-    <p id="status">Loading a run…</p>
+        <g id="lanes"></g>
+        <g id="signals"></g>
+      </svg>
+      <p id="status">Loading a run…</p>
+      <div class="playback">
+        <button type="button" id="pause" disabled>Pause</button>
+        <button type="button" id="restart" disabled>Restart</button>
+        <label>Speed
+          <select id="speed">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="5">5×</option>
+            <option value="10">10×</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Live stats</h2>
+      <table>
+        <thead><tr><th scope="col">Cars</th><th scope="col">NS</th><th scope="col">EW</th></tr></thead>
+        <tbody id="stats"></tbody>
+      </table>
+
+      <h2>Settings</h2>
+      <!-- The server checks the values, so the rules live in one place. -->
+      <form id="settings" novalidate>
+        <label><span>Duration (s)</span><input name="duration" type="number" min="1" max="3600" value="60"></label>
+        <label><span>Green (s)</span><input name="green" type="number" min="1" value="10"></label>
+        <label><span>Yellow (s)</span><input name="yellow" type="number" min="1" value="3"></label>
+        <label><span>All-red (s)</span><input name="all_red" type="number" min="1" value="2"></label>
+        <label><span>NS cars per second</span><input name="ns_rate" type="number" min="0" max="1" step="0.05" value="0.3"></label>
+        <label><span>EW cars per second</span><input name="ew_rate" type="number" min="0" max="1" step="0.05" value="0.3"></label>
+        <label><span>Seed</span><input name="seed" type="number" step="1" placeholder="random"></label>
+        <button type="submit">Start new run</button>
+        <p id="error" role="alert"></p>
+      </form>
+    </section>
   </main>
 
   <script>
@@ -204,45 +280,124 @@
       });
     }
 
-    // Show the lights and clock for one simulated second. All colors come from the server's data.
-    function showFrame(frame, duration) {
+    const STATS = [
+      ["Waiting now", (d) => d.waiting],
+      ["Arrived", (d) => d.arrived],
+      ["Departed", (d) => d.departed],
+      ["Average wait", (d) => (d.average_wait === null ? "–" : `${d.average_wait.toFixed(1)}s`)],
+      ["Longest queue", (d) => d.longest_queue],
+    ];
+
+    // Show the lights, clock and stats for one simulated second.
+    // Every value comes from the server's data.
+    function showFrame(frame, duration, seed) {
       for (const signal of signalsGroup.children) {
         signal.dataset.color = frame[signal.dataset.direction].color;
       }
       statusText.textContent =
-        `Second ${frame.time + 1} of ${duration} · NS ${frame.NS.color} · EW ${frame.EW.color}`;
+        `Second ${frame.time + 1} of ${duration} · NS ${frame.NS.color} · EW ${frame.EW.color} · Seed ${seed}`;
+      statsBody.innerHTML = STATS.map(([name, value]) =>
+        `<tr><th scope="row">${name}</th><td>${value(frame.NS)}</td><td>${value(frame.EW)}</td></tr>`
+      ).join("");
     }
 
-    // Play the run at one simulated second per real second, then repeat it.
-    function play(frames) {
-      const lanes = buildLanes(frames);
-      let elapsed = 0;
-      let previous = performance.now();
-      function draw(now) {
-        // Browsers stop drawing hidden tabs. The cap makes the run pause
-        // there instead of jumping ahead when the tab is shown again.
-        elapsed += Math.min(Math.max(now - previous, 0) / 1000, 1.5);
-        previous = now;
-        const time = elapsed % frames.length;
-        showFrame(frames[Math.floor(time)], frames.length);
-        showCars(lanes, time);
-        requestAnimationFrame(draw);
+    const statsBody = document.getElementById("stats");
+    const pauseButton = document.getElementById("pause");
+    const restartButton = document.getElementById("restart");
+    const speedSelect = document.getElementById("speed");
+    const form = document.getElementById("settings");
+    const startButton = form.querySelector("button");
+    const errorText = document.getElementById("error");
+
+    let run = null; // the run on screen: { frames, lanes, seed, time, shownSecond }
+    let playing = false;
+
+    function setPlaying(value) {
+      playing = value;
+      const finished = run !== null && run.time >= run.frames.length;
+      pauseButton.textContent = playing || finished ? "Pause" : "Resume";
+      pauseButton.disabled = run === null || finished;
+      restartButton.disabled = run === null;
+    }
+
+    function playFromStart() {
+      run.time = 0;
+      run.shownSecond = null;
+      setPlaying(true);
+    }
+
+    let previous = performance.now();
+    function draw(now) {
+      // Browsers stop drawing hidden tabs. The cap makes the run pause
+      // there instead of jumping ahead when the tab is shown again.
+      const seconds = Math.min(Math.max(now - previous, 0) / 1000, 1.5);
+      previous = now;
+      if (playing) {
+        const duration = run.frames.length;
+        run.time = Math.min(run.time + seconds * Number(speedSelect.value), duration);
+        const second = Math.min(Math.floor(run.time), duration - 1);
+        if (second !== run.shownSecond) {
+          showFrame(run.frames[second], duration, run.seed);
+          run.shownSecond = second;
+        }
+        showCars(run.lanes, run.time);
+        if (run.time === duration) {
+          statusText.textContent = `Finished after ${duration} seconds · Seed ${run.seed}`;
+          setPlaying(false);
+        }
       }
       requestAnimationFrame(draw);
     }
 
-    async function start() {
-      try {
-        const response = await fetch("/api/run");
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error);
-        play(data.frames);
-      } catch (error) {
-        statusText.textContent = `Could not load a run: ${error.message}`;
+    // Use the form's labels in the server's messages: "all_red" -> "All-red (s)".
+    function showError(message) {
+      errorText.textContent = message;
+      for (const input of form.querySelectorAll("input")) {
+        const isWrong = message.startsWith(`${input.name} `);
+        input.setAttribute("aria-invalid", isWrong);
+        if (isWrong) {
+          const label = input.closest("label").textContent.trim();
+          errorText.textContent = label + message.slice(input.name.length);
+          input.focus();
+        }
       }
     }
 
-    start();
+    // Ask the server for a run with the form's settings. If that fails,
+    // the run already on screen carries on.
+    async function startNewRun() {
+      const settings = new FormData(form);
+      const typedSeed = settings.get("seed");
+      if (typedSeed === "") settings.delete("seed"); // the server picks one
+      startButton.disabled = true;
+      try {
+        const response = await fetch(`/api/run?${new URLSearchParams(settings)}`);
+        const data = await response.json();
+        if (!response.ok) {
+          showError(data.error);
+          return;
+        }
+        showError("");
+        run = { frames: data.frames, lanes: buildLanes(data.frames), seed: typedSeed || data.seed };
+        lanesGroup.querySelectorAll(".lane").forEach((lane) => lane.replaceChildren());
+        playFromStart();
+      } catch {
+        showError("Could not reach the server. Check that it is still running.");
+        if (run === null) statusText.textContent = "No run loaded.";
+      } finally {
+        startButton.disabled = false;
+      }
+    }
+
+    pauseButton.addEventListener("click", () => setPlaying(!playing));
+    restartButton.addEventListener("click", playFromStart);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      startNewRun();
+    });
+
+    requestAnimationFrame(draw);
+    startNewRun();
   </script>
 </body>
 </html>

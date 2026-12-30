@@ -1,13 +1,15 @@
 """Tests for the web server."""
 
 import json
+import re
 import threading
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
 import pytest
 
-from intersection.web import HOST, Handler, Server, main
+from intersection.cli import build_parser
+from intersection.web import HOST, PAGE, SETTINGS, Handler, Server, main
 
 
 @pytest.fixture(scope="module")
@@ -88,3 +90,14 @@ def test_port_in_use_is_a_clear_error(base_url, capsys):
     with pytest.raises(SystemExit):
         main(["--port", port])
     assert f"cannot use port {port}" in capsys.readouterr().err
+
+
+def test_page_settings_match_the_command_line_defaults():
+    fields = re.findall(r'<input name="(\w+)"(?:.*? value="([^"]*)")?', PAGE.read_text(encoding="utf-8"))
+    assert {name for name, _ in fields} == set(SETTINGS)
+    defaults = vars(build_parser().parse_args([]))
+    for name, value in fields:
+        if name == "seed":
+            assert value == ""  # Blank means random.
+        else:
+            assert float(value) == defaults[name]
