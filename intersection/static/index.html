@@ -4,21 +4,112 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Intersection simulator</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 16px;
+      background: #eef1ec;
+      color: #23282c;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    /* Leave room for the text, so the whole page fits without scrolling. */
+    main { width: min(100%, max(280px, 100vh - 150px)); margin: 0 auto; }
+    h1 { margin: 0 0 12px; font-size: 1.25rem; }
+    svg { display: block; width: 100%; border-radius: 8px; }
+    #status { margin: 12px 0 0; font-variant-numeric: tabular-nums; }
+
+    .grass { fill: #a9c195; }
+    .road { fill: #50565c; }
+    .center-line { stroke: #e8c64a; stroke-width: 3; stroke-dasharray: 14 10; }
+    .stop-line { stroke: #fff; stroke-width: 6; }
+    .compass { fill: #fff; font-size: 18px; font-weight: 600; text-anchor: middle; }
+
+    .housing { fill: #1d2023; }
+    .lamp { fill: #3d4247; }
+    .signal[data-color="red"] .red { fill: #ff4b3e; }
+    .signal[data-color="yellow"] .yellow { fill: #ffd02e; }
+    .signal[data-color="green"] .green { fill: #35d96b; }
+  </style>
 </head>
 <body>
-  <h1>Intersection simulator</h1>
-  <!-- Placeholder: the drawing arrives in the next step. -->
-  <p id="status">Loading a run…</p>
+  <main>
+    <h1>Intersection simulator</h1>
+    <svg viewBox="0 0 600 600" role="img" aria-label="4-way intersection seen from above">
+      <rect class="grass" width="600" height="600"/>
+      <rect class="road" x="240" width="120" height="600"/>
+      <rect class="road" y="240" width="600" height="120"/>
+
+      <!-- Cars drive on the right, so each stop line covers one lane. -->
+      <path class="center-line" d="M300 0V216 M300 600V384 M0 300H216 M600 300H384"/>
+      <path class="stop-line" d="M243 222H297 M303 378H357 M222 303V357 M378 243V297"/>
+
+      <text class="compass" x="380" y="28">N</text>
+      <text class="compass" x="380" y="586">S</text>
+      <text class="compass" x="20" y="230">W</text>
+      <text class="compass" x="580" y="230">E</text>
+
+      <g id="signals"></g>
+    </svg>
+    <p id="status">Loading a run…</p>
+  </main>
+
   <script>
-    const status = document.getElementById("status");
-    fetch("/api/run")
-      .then((response) => response.json())
-      .then((run) => {
-        status.textContent = `Server connected: received ${run.frames.length} seconds (seed ${run.seed}).`;
-      })
-      .catch(() => {
-        status.textContent = "Could not reach the server.";
-      });
+    // One signal per approach, on the driver's right beside the stop line.
+    const SIGNALS = [
+      { direction: "NS", x: 216, y: 196, angle: 0 },   // cars from the north
+      { direction: "NS", x: 384, y: 404, angle: 0 },   // cars from the south
+      { direction: "EW", x: 196, y: 384, angle: -90 }, // cars from the west
+      { direction: "EW", x: 404, y: 216, angle: -90 }, // cars from the east
+    ];
+
+    const statusText = document.getElementById("status");
+    const signalsGroup = document.getElementById("signals");
+
+    signalsGroup.innerHTML = SIGNALS.map(({ direction, x, y, angle }) => `
+      <g class="signal" data-direction="${direction}" transform="translate(${x} ${y}) rotate(${angle})">
+        <rect class="housing" x="-12" y="-31" width="24" height="62" rx="6"/>
+        <circle class="lamp red" cy="-19" r="8"/>
+        <circle class="lamp yellow" r="8"/>
+        <circle class="lamp green" cy="19" r="8"/>
+      </g>`).join("");
+
+    // Draw one simulated second. All colors come from the server's data.
+    function showFrame(frame, duration) {
+      for (const signal of signalsGroup.children) {
+        signal.dataset.color = frame[signal.dataset.direction].color;
+      }
+      statusText.textContent =
+        `Second ${frame.time + 1} of ${duration} · NS ${frame.NS.color} · EW ${frame.EW.color}`;
+    }
+
+    // Play the run at one simulated second per real second, then repeat it.
+    function play(frames) {
+      let elapsed = 0;
+      let previous = performance.now();
+      function draw(now) {
+        // Browsers stop drawing hidden tabs. The cap makes the run pause
+        // there instead of jumping ahead when the tab is shown again.
+        elapsed += Math.min(Math.max(now - previous, 0) / 1000, 1.5);
+        previous = now;
+        showFrame(frames[Math.floor(elapsed) % frames.length], frames.length);
+        requestAnimationFrame(draw);
+      }
+      requestAnimationFrame(draw);
+    }
+
+    async function start() {
+      try {
+        const response = await fetch("/api/run");
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        play(data.frames);
+      } catch (error) {
+        statusText.textContent = `Could not load a run: ${error.message}`;
+      }
+    }
+
+    start();
   </script>
 </body>
 </html>
