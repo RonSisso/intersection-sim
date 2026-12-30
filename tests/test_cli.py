@@ -1,5 +1,8 @@
 """Tests for the command line."""
 
+import subprocess
+import sys
+
 import pytest
 
 from intersection.cli import main
@@ -61,3 +64,12 @@ def test_invalid_options_exit_with_an_error(option, value, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert option.strip("-").replace("-", "_") in captured.err.replace("-", "_")
+
+
+def test_closed_pipe_stops_quietly():
+    command = [sys.executable, "-m", "intersection", "--duration", "100000"]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+        assert process.stdout.readline().startswith("Seed: ")
+        process.stdout.close()
+        assert process.stderr.read() == ""
+    assert process.returncode == 0
