@@ -25,6 +25,9 @@
     .stop-line { stroke: #fff; stroke-width: 6; }
     .compass { fill: #fff; font-size: 18px; font-weight: 600; text-anchor: middle; }
 
+    .overflow { fill: #23282c; font-size: 18px; font-weight: 600; }
+    .windshield { fill: #23282c; opacity: 0.55; }
+
     .housing { fill: #1d2023; }
     .lamp { fill: #3d4247; }
     .signal[data-color="red"] .red { fill: #ff4b3e; }
@@ -45,10 +48,11 @@
       <path class="stop-line" d="M243 222H297 M303 378H357 M222 303V357 M378 243V297"/>
 
       <text class="compass" x="380" y="28">N</text>
-      <text class="compass" x="380" y="586">S</text>
+      <text class="compass" x="220" y="586">S</text>
       <text class="compass" x="20" y="230">W</text>
-      <text class="compass" x="580" y="230">E</text>
+      <text class="compass" x="580" y="382">E</text>
 
+      <g id="lanes"></g>
       <g id="signals"></g>
     </svg>
     <p id="status">Loading a run…</p>
@@ -63,6 +67,28 @@
       { direction: "EW", x: 404, y: 216, angle: -90 }, // cars from the east
     ];
 
+    // One lane per approach. In each lane's own coordinates, cars drive toward
+    // +x and x = 0 is where the first car stops. Cars take turns between the
+    // two sides of a direction: the first uses side 0, the next side 1, etc.
+    // The label counts waiting cars that do not fit on the road.
+    const LANES = [
+      { direction: "NS", side: 0, place: "translate(270 214) rotate(90)", label: 'x="232" y="28" text-anchor="end"' },
+      { direction: "NS", side: 1, place: "translate(330 386) rotate(-90)", label: 'x="368" y="586"' },
+      { direction: "EW", side: 0, place: "translate(214 330)", label: 'x="10" y="382"' },
+      { direction: "EW", side: 1, place: "translate(386 270) rotate(180)", label: 'x="590" y="230" text-anchor="end"' },
+    ];
+
+    // Distances are in drawing units, times in simulated seconds.
+    const CAR_LENGTH = 30;
+    const SPACING = 40;        // front of one queued car to front of the next
+    const ROAD_BEFORE = 214;   // edge of the drawing to the stopping place
+    const ROAD_AFTER = 386;    // stopping place to the opposite edge
+    const SPEED = 120;
+    const ACCELERATION = 150;
+    const REACTION = 0.25;     // delay before a driver follows the car in front
+    const SMOOTHING = 0.4;     // softens sudden starts and stops
+    const CAR_COLORS = ["#f4f5f3", "#7db3e8", "#2d5c9c", "#c3c9ce", "#b58acb"];
+
     const statusText = document.getElementById("status");
     const signalsGroup = document.getElementById("signals");
 
@@ -74,7 +100,111 @@
         <circle class="lamp green" cy="19" r="8"/>
       </g>`).join("");
 
-    // Draw one simulated second. All colors come from the server's data.
+    const lanesGroup = document.getElementById("lanes");
+    lanesGroup.innerHTML = LANES.map(({ place, label }) => `
+      <g class="lane" transform="${place}"></g>
+      <text class="overflow" ${label}></text>`).join("");
+    const laneGroups = lanesGroup.querySelectorAll(".lane");
+    const overflowLabels = lanesGroup.querySelectorAll(".overflow");
+
+    // Work out when each car arrives and departs from the server's totals,
+    // and return one list of cars per lane.
+    function buildLanes(frames) {
+      const cars = { NS: [], EW: [] };
+      for (const direction of ["NS", "EW"]) {
+        let left = 0;
+        for (const frame of frames) {
+          const { arrived, departed } = frame[direction];
+          if (arrived > cars[direction].length) {
+            cars[direction].push({ arrives: frame.time, departs: Infinity });
+          }
+          if (departed > left) cars[direction][left++].departs = frame.time;
+        }
+      }
+      return LANES.map(({ direction, side }) => cars[direction].filter((_, i) => i % 2 === side));
+    }
+
+    // How far a car has driven since it left the stopping place.
+    function distanceCrossed(car, seconds) {
+      if (car.departs === car.arrives) return SPEED * seconds; // never stopped
+      const speedUp = SPEED / ACCELERATION;
+      return seconds < speedUp
+        ? (ACCELERATION * seconds ** 2) / 2
+        : SPEED * (seconds - speedUp / 2);
+    }
+
+    // Where a car's front is: negative before the stopping place, positive after.
+    // Each car copies the one in front, a little later and one space behind,
+    // and nobody passes the stopping place before the simulation lets them go.
+    function exactPosition(cars, index, time) {
+      let position = Infinity;
+      for (let ahead = 0; ahead <= index; ahead++) {
+        const car = cars[index - ahead];
+        const then = time - ahead * REACTION;
+        const room = ahead * SPACING;
+        if (then >= car.departs) {
+          return Math.min(position, distanceCrossed(car, then - car.departs) - room);
+        }
+        position = Math.min(position, Math.min(0, SPEED * (then - car.arrives)) - room);
+      }
+      return position;
+    }
+
+    // Average the last moments, so cars slow down and speed up gently.
+    function carPosition(cars, index, time) {
+      const samples = 8;
+      let total = 0;
+      for (let i = 0; i < samples; i++) {
+        total += exactPosition(cars, index, time - (SMOOTHING * i) / (samples - 1));
+      }
+      return total / samples;
+    }
+
+    // The cars on the road in one lane, and how many wait beyond the edge.
+    function laneState(cars, time) {
+      const crossingTime = (ROAD_AFTER + CAR_LENGTH) / SPEED + 1;
+      const visible = [];
+      let index = cars.findIndex((car) => car.departs + crossingTime > time);
+      if (index === -1) return { visible, hidden: 0 };
+      for (; index < cars.length; index++) {
+        const x = carPosition(cars, index, time);
+        if (x < -ROAD_BEFORE) break; // everyone behind is out of view too
+        if (x - CAR_LENGTH < ROAD_AFTER) visible.push({ index, x });
+      }
+      let hidden = 0;
+      while (index < cars.length && cars[index].arrives <= time) {
+        hidden++;
+        index++;
+      }
+      return { visible, hidden };
+    }
+
+    function createCar(index, side) {
+      const car = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      car.dataset.index = index;
+      car.innerHTML = `
+        <rect x="${-CAR_LENGTH}" y="-9" width="${CAR_LENGTH}" height="18" rx="5"
+              fill="${CAR_COLORS[(index * 2 + side) % CAR_COLORS.length]}"/>
+        <rect class="windshield" x="-12" y="-7" width="5" height="14" rx="1.5"/>`;
+      return car;
+    }
+
+    function showCars(lanes, time) {
+      lanes.forEach((cars, i) => {
+        const { visible, hidden } = laneState(cars, time);
+        const group = laneGroups[i];
+        const drawn = new Map([...group.children].map((car) => [Number(car.dataset.index), car]));
+        for (const { index, x } of visible) {
+          const car = drawn.get(index) ?? group.appendChild(createCar(index, LANES[i].side));
+          car.setAttribute("transform", `translate(${x.toFixed(2)} 0)`);
+          drawn.delete(index);
+        }
+        for (const car of drawn.values()) car.remove();
+        overflowLabels[i].textContent = hidden ? `+${hidden}` : "";
+      });
+    }
+
+    // Show the lights and clock for one simulated second. All colors come from the server's data.
     function showFrame(frame, duration) {
       for (const signal of signalsGroup.children) {
         signal.dataset.color = frame[signal.dataset.direction].color;
@@ -85,6 +215,7 @@
 
     // Play the run at one simulated second per real second, then repeat it.
     function play(frames) {
+      const lanes = buildLanes(frames);
       let elapsed = 0;
       let previous = performance.now();
       function draw(now) {
@@ -92,7 +223,9 @@
         // there instead of jumping ahead when the tab is shown again.
         elapsed += Math.min(Math.max(now - previous, 0) / 1000, 1.5);
         previous = now;
-        showFrame(frames[Math.floor(elapsed) % frames.length], frames.length);
+        const time = elapsed % frames.length;
+        showFrame(frames[Math.floor(time)], frames.length);
+        showCars(lanes, time);
         requestAnimationFrame(draw);
       }
       requestAnimationFrame(draw);
