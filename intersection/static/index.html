@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Intersection simulator</title>
+</head>
+<body>
+  <h1>Intersection simulator</h1>
+  <!-- Placeholder: the drawing arrives in the next step. -->
+  <p id="status">Loading a run…</p>
+  <script>
+    const status = document.getElementById("status");
+    fetch("/api/run")
+      .then((response) => response.json())
+      .then((run) => {
+        status.textContent = `Server connected: received ${run.frames.length} seconds (seed ${run.seed}).`;
+      })
+      .catch(() => {
+        status.textContent = "Could not reach the server.";
+      });
+  </script>
+</body>
+</html>
